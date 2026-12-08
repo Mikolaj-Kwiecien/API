@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prognoza Pogody — Publiczne API (Open-Meteo)</title>
+    <style>
+        :root {
+            --bg: #070b14;
+            --card: #101828;
+            --card-2: #162136;
+            --border: rgba(148, 163, 184, 0.18);
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --gold: #f59e0b;
+            --rain: #60a5fa;
+            --err: #f87171;
+            --ok: #34d399;
+            --radius: 14px;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--sans);
+            background: radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.08), transparent 45%), var(--bg);
+            color: var(--text);
+            line-height: 1.55;
+            padding: 2rem 1rem 4rem;
+        }
+
+        .container {
+            max-width: 1040px;
+            margin: 0 auto;
+        }
+
+        header {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .badge {
+            display: inline-block;
+            font-family: var(--mono);
+            font-size: 0.76rem;
+            color: var(--accent);
+            background: rgba(56, 189, 248, 0.12);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            padding: 0.22rem 0.65rem;
+            border-radius: 999px;
+            margin-bottom: 0.65rem;
+        }
+
+        h1 {
+            font-size: clamp(1.45rem, 3vw, 2rem);
+            margin-bottom: 0.4rem;
+        }
+
+        header p {
+            color: var(--muted);
+            font-size: 0.95rem;
+        }
+
+        .panel {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.25rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .filters {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 0.9rem;
+            align-items: end;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+
+        label {
+            font-size: 0.82rem;
+            color: var(--muted);
+            font-weight: 600;
+        }
+
+        select, input, button {
+            font-family: var(--sans);
+            font-size: 0.92rem;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card-2);
+            color: var(--text);
+            padding: 0.65rem 0.8rem;
+        }
+
+        select:focus, input:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        button {
+            background: linear-gradient(135deg, var(--accent), #0284c7);
+            color: #06101c;
+            font-weight: 700;
+            border: none;
+            cursor: pointer;
+            transition: transform 0.15s ease, opacity 0.2s ease;
+        }
+
+        button:hover {
+            transform: translateY(-1px);
+        }
+
+        .status-box {
+            display: none;
+            padding: 0.95rem 1.1rem;
+            border-radius: 10px;
+            margin-bottom: 1.25rem;
+            font-size: 0.92rem;
+        }
+
+        .status-box.loading {
+            display: block;
+            background: rgba(56, 189, 248, 0.1);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            color: var(--accent);
+        }
+
+        .status-box.error {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            background: rgba(248, 113, 113, 0.12);
+            border: 1px solid rgba(248, 113, 113, 0.45);
+            color: #fecaca;
+        }
+
+        .status-box.error button {
+            background: var(--err);
+            color: #140707;
+            padding: 0.45rem 0.85rem;
+            font-size: 0.84rem;
+        }
+
+        .chart-wrap {
+            width: 100%;
+            height: 290px;
+            position: relative;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.25rem;
+            margin-top: 0.75rem;
+            font-size: 0.84rem;
+            color: var(--muted);
+            font-family: var(--mono);
+        }
+
+        .dot-temp::before, .dot-rain::before {
+            content: "";
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 0.4rem;
+        }
+
+        .dot-temp::before { background: var(--gold); }
+        .dot-rain::before { background: var(--rain); }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 0.7rem 0.85rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        th {
+            font-family: var(--mono);
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            color: var(--muted);
+            background: rgba(8, 12, 22, 0.45);
+        }
+
+        tr:hover td {
+            background: rgba(56, 189, 248, 0.05);
+        }
+
+        .empty-msg {
+            text-align: center;
+            color: var(--muted);
+            padding: 1.5rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <span class="badge">PUBLICZNE API &bull; OPEN-METEO (BEZ KLUCZA API)</span>
+            <h1>Dane meteorologiczne — wykres, tabela i filtry</h1>
+            <p>Aplikacja pobiera rzeczywiste dane godzinowe bezpośrednio z publicznego API Open-Meteo oraz pozwala filtrować obserwacje i analizować je na wykresie oraz w tabeli.</p>
+        </header>
+
+        <section class="panel" aria-label="Filtry danych">
+            <div class="filters">
+                <div class="field">
+                    <label for="citySelect">Lokalizacja</label>
+                    <select id="citySelect">
+                        <option value="51.1079,17.0385" selected>Wrocław</option>
+                        <option value="52.2297,21.0122">Warszawa</option>
+                        <option value="50.0647,19.9450">Kraków</option>
+                        <option value="54.3520,18.6466">Gdańsk</option>
+                        <option value="52.5200,13.4050">Berlin</option>
+                        <option value="41.9028,12.4964">Rzym</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label for="hoursSelect">Horyzont czasowy</label>
+                    <select id="hoursSelect">
+                        <option value="12">Najbliższe 12 godz.</option>
+                        <option value="24" selected>Najbliższe 24 godz.</option>
+                        <option value="48">Najbliższe 48 godz.</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label for="conditionSelect">Filtr warunków</label>
+                    <select id="conditionSelect">
+                        <option value="all" selected>Wszystkie godziny</option>
+                        <option value="rain">Tylko z opadami (&gt; 0 mm)</option>
+                        <option value="aboveZero">Tylko temperatura &gt; 0°C</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label for="minTempInput">Min. temperatura (°C)</label>
+                    <input type="number" id="minTempInput" step="0.5" placeholder="np. -5 lub 5">
+                </div>
+
+                <div class="field">
+                    <label>&nbsp;</label>
+                    <button type="button" id="refreshBtn">Odśwież dane</button>
+                </div>
+            </div>
+        </section>
+
+        <div class="status-box" id="statusBox" role="status" aria-live="polite"></div>
+
+        <section class="panel" aria-label="Wykres temperatury i opadów">
+            <div class="chart-wrap">
+                <canvas id="weatherChart"></canvas>
+            </div>
+            <div class="legend">
+                <span class="dot-temp">Temperatura (°C)</span>
+                <span class="dot-rain">Opady (mm)</span>
+            </div>
+        </section>
+
+        <section class="panel" aria-label="Tabela danych godzinowych">
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Godzina</th>
+                            <th>Temperatura (°C)</th>
+                            <th>Opady (mm)</th>
+                            <th>Wiatr (km/h)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="weatherTableBody">
+                        <tr><td colspan="4" class="empty-msg">Ładowanie danych...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        const citySelect = document.getElementById('citySelect');
+        const hoursSelect = document.getElementById('hoursSelect');
+        const conditionSelect = document.getElementById('conditionSelect');
+        const minTempInput = document.getElementById('minTempInput');
+        const refreshBtn = document.getElementById('refreshBtn');
+        const statusBox = document.getElementById('statusBox');
+        const tableBody = document.getElementById('weatherTableBody');
+        const canvas = document.getElementById('weatherChart');
+        const ctx = canvas.getContext('2d');
+
+        let rawRows = [];
+
+        function showLoading(msg = 'Pobieranie danych z publicznego API Open-Meteo...') {
+            statusBox.className = 'status-box loading';
+            statusBox.innerHTML = `<span>${msg}</span>`;
+        }
+
+        function hideStatus() {
+            statusBox.className = 'status-box';
+            statusBox.innerHTML = '';
+        }
+
+        function showError(msg) {
+            statusBox.className = 'status-box error';
+            statusBox.innerHTML = `
+                <span><strong>Błąd pobierania danych:</strong> ${msg}</span>
+                <button type="button" id="retryBtn">Spróbuj ponownie</button>
+            `;
+            document.getElementById('retryBtn').addEventListener('click', fetchWeather);
+        }
+
+        async function fetchWeather() {
+            const [lat, lon] = citySelect.value.split(',');
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&hourly=temperature_2m,precipitation,wind_speed_10m&timezone=auto&forecast_days=3`;
+
+            showLoading();
+
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+                const response = await fetch(url, { signal: controller.signal });
+                clearTimeout(timeoutId);
+
+                if (!response.ok) {
+                    throw new Error(`Odpowiedź serwera HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+                if (!data.hourly || !Array.isArray(data.hourly.time)) {
+                    throw new Error('Nieprawidłowa struktura danych zwrócona przez API.');
+                }
+
+                const { time, temperature_2m, precipitation, wind_speed_10m } = data.hourly;
+                rawRows = time.map((t, i) => ({
+                    time: t,
+                    temp: temperature_2m[i],
+                    rain: precipitation[i],
+                    wind: wind_speed_10m[i]
+                }));
+
+                hideStatus();
+                applyFiltersAndRender();
+            } catch (err) {
+                rawRows = [];
+                renderTable([]);
+                renderChart([]);
+                const reason = err.name === 'AbortError'
+                    ? 'Przekroczono limit czasu połączenia (timeout).'
+                    : (err.message || 'Nieznany błąd sieci.');
+                showError(reason);
+            }
+        }
+
+        function getFilteredRows() {
+            const maxHours = Number(hoursSelect.value) || 24;
+            const condition = conditionSelect.value;
+            const minTempRaw = minTempInput.value.trim().replace(',', '.');
+            const hasMinTemp = minTempRaw !== '' && !Number.isNaN(Number(minTempRaw));
+            const minTemp = hasMinTemp ? Number(minTempRaw) : null;
+
+            return rawRows
+                .slice(0, maxHours)
+                .filter((row) => {
+                    if (condition === 'rain' && !(row.rain > 0)) return false;
+                    if (condition === 'aboveZero' && !(row.temp > 0)) return false;
+                    if (minTemp !== null && !(row.temp >= minTemp)) return false;
+                    return true;
+                });
+        }
+
+        function renderTable(rows) {
+            if (!rows.length) {
+                tableBody.innerHTML = '<tr><td colspan="4" class="empty-msg">Brak danych spełniających wybrane kryteria filtrowania.</td></tr>';
+                return;
+            }
+
+            tableBody.innerHTML = rows.map((r) => {
+                const label = r.time.replace('T', ' ');
+                return `
+                    <tr>
+                        <td>${label}</td>
+                        <td>${Number(r.temp).toFixed(1)}</td>
+                        <td>${Number(r.rain).toFixed(1)}</td>
+                        <td>${Number(r.wind).toFixed(1)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderChart(rows) {
+            const rect = canvas.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = Math.max(1, Math.floor(rect.width * dpr));
+            const h = Math.max(1, Math.floor(rect.height * dpr));
+            if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+            }
+
+            ctx.clearRect(0, 0, w, h);
+
+            if (!rows.length) {
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = `${13 * dpr}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.fillText('Brak danych do wyświetlenia na wykresie', w / 2, h / 2);
+                return;
+            }
+
+            const padL = 44 * dpr;
+            const padR = 20 * dpr;
+            const padT = 20 * dpr;
+            const padB = 34 * dpr;
+            const plotW = Math.max(10, w - padL - padR);
+            const plotH = Math.max(10, h - padT - padB);
+
+            const temps = rows.map((r) => r.temp);
+            const rains = rows.map((r) => r.rain);
+            const minT = Math.min(...temps, 0);
+            const maxT = Math.max(...temps, 1);
+            const spanT = Math.max(1, maxT - minT);
+            const maxR = Math.max(...rains, 1);
+
+            // Oś pozioma
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+            ctx.lineWidth = 1 * dpr;
+            ctx.beginPath();
+            ctx.moveTo(padL, padT + plotH);
+            ctx.lineTo(padL + plotW, padT + plotH);
+            ctx.stroke();
+
+            // Słupki opadów
+            const stepX = rows.length > 1 ? plotW / (rows.length - 1) : plotW;
+            const barW = Math.max(3 * dpr, Math.min(18 * dpr, stepX * 0.45));
+
+            ctx.fillStyle = 'rgba(96, 165, 250, 0.35)';
+            rows.forEach((r, i) => {
+                const x = rows.length > 1 ? padL + i * stepX : padL + plotW / 2;
+                const bh = (Math.max(0, r.rain) / maxR) * (plotH * 0.45);
+                ctx.fillRect(x - barW / 2, padT + plotH - bh, barW, bh);
+            });
+
+            // Krzywa temperatury
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2.2 * dpr;
+            ctx.beginPath();
+            rows.forEach((r, i) => {
+                const x = rows.length > 1 ? padL + i * stepX : padL + plotW / 2;
+                const y = padT + (1 - (r.temp - minT) / spanT) * plotH;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+
+            // Etykiety skali temperatury
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = `${11 * dpr}px ui-monospace, monospace`;
+            ctx.textAlign = 'right';
+            ctx.fillText(`${maxT.toFixed(0)}°`, padL - 6 * dpr, padT + 10 * dpr);
+            ctx.fillText(`${minT.toFixed(0)}°`, padL - 6 * dpr, padT + plotH);
+
+            // Wybrane etykiety godzin na osi X
+            ctx.textAlign = 'center';
+            const stepIdx = Math.max(1, Math.floor(rows.length / 6));
+            rows.forEach((r, i) => {
+                if (i % stepIdx === 0 || i === rows.length - 1) {
+                    const x = rows.length > 1 ? padL + i * stepX : padL + plotW / 2;
+                    const hhmm = (r.time.split('T')[1] || '').slice(0, 5);
+                    ctx.fillText(hhmm, x, h - 10 * dpr);
+                }
+            });
+        }
+
+        function applyFiltersAndRender() {
+            const filtered = getFilteredRows();
+            renderChart(filtered);
+            renderTable(filtered);
+        }
+
+        citySelect.addEventListener('change', fetchWeather);
+        hoursSelect.addEventListener('change', applyFiltersAndRender);
+        conditionSelect.addEventListener('change', applyFiltersAndRender);
+        minTempInput.addEventListener('input', applyFiltersAndRender);
+        refreshBtn.addEventListener('click', fetchWeather);
+        window.addEventListener('resize', () => renderChart(getFilteredRows()));
+
+        fetchWeather();
+    </script>
+</body>
+</html>
